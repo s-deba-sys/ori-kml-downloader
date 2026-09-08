@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KML File Merger</title>
+    <style>
+        :root {
+            --primary-color: #2563eb;
+            --primary-hover: #1d4ed8;
+            --bg-color: #f8fafc;
+            --card-bg: #ffffff;
+            --text-color: #1e293b;
+            --border-color: #e2e8f0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            line-height: 1.5;
+            padding: 2rem 1rem;
+            margin: 0;
+            display: flex;
+            justify-content: center;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 680px;
+            background: var(--card-bg);
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+        }
+
+        h1 {
+            font-size: 1.5rem;
+            margin-top: 0;
+            margin-bottom: 0.5rem;
+        }
+
+        p {
+            color: #64748b;
+            font-size: 0.95rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .upload-area {
+            border: 2px dashed var(--border-color);
+            border-radius: 8px;
+            padding: 2rem;
+            text-align: center;
+            background: #fdfdfd;
+            cursor: pointer;
+            transition: border-color 0.2s;
+        }
+
+        .upload-area:hover {
+            border-color: var(--primary-color);
+        }
+
+        input[type="file"] {
+            display: none;
+        }
+
+        .file-list {
+            margin-top: 1.5rem;
+            list-style: none;
+            padding: 0;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+
+        .file-list li {
+            background: #f1f5f9;
+            padding: 0.5rem 0.75rem;
+            border-radius: 6px;
+            margin-bottom: 0.5rem;
+            font-size: 0.875rem;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .actions {
+            margin-top: 1.5rem;
+            display: flex;
+            gap: 1rem;
+        }
+
+        button {
+            flex: 1;
+            padding: 0.75rem;
+            border: none;
+            border-radius: 6px;
+            font-weight: 600;
+            font-size: 0.95rem;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .btn-merge {
+            background-color: var(--primary-color);
+            color: white;
+        }
+
+        .btn-merge:hover:not(:disabled) {
+            background-color: var(--primary-hover);
+        }
+
+        .btn-clear {
+            background-color: #e2e8f0;
+            color: #475569;
+        }
+
+        .btn-clear:hover:not(:disabled) {
+            background-color: #cbd5e1;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .status {
+            margin-top: 1rem;
+            font-size: 0.875rem;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>KML Appender & Merger</h1>
+    <p>Upload multiple KML files. The script will combine all features (Placemarks, Styles, Folders, etc.) into a single merged KML file without losing XML formatting.</p>
+
+    <div class="upload-area" onclick="document.getElementById('fileInput').click()">
+        <strong>Click to select KML files</strong> or drag & drop them here
+        <input type="file" id="fileInput" accept=".kml" multiple>
+    </div>
+
+    <ul class="file-list" id="fileList"></ul>
+
+    <div class="actions">
+        <button class="btn-clear" id="clearBtn" disabled onclick="clearFiles()">Clear</button>
+        <button class="btn-merge" id="mergeBtn" disabled onclick="mergeAndDownload()">Merge & Download</button>
+    </div>
+
+    <div class="status" id="status"></div>
+</div>
+
+<script>
+    let uploadedFiles = [];
+
+    const fileInput = document.getElementById('fileInput');
+    const fileListUI = document.getElementById('fileList');
+    const mergeBtn = document.getElementById('mergeBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const statusText = document.getElementById('status');
+
+    fileInput.addEventListener('change', (e) => {
+        handleFiles(Array.from(e.target.files));
+    });
+
+    // Support Drag and Drop
+    const uploadArea = document.querySelector('.upload-area');
+    uploadArea.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        uploadArea.style.borderColor = 'var(--primary-color)';
+    });
+    uploadArea.addEventListener('dragleave', () => {
+        uploadArea.style.borderColor = 'var(--border-color)';
+    });
+    uploadArea.addEventListener('drop', (e) => {
+        e.preventDefault();
+        uploadArea.style.borderColor = 'var(--border-color)';
+        const files = Array.from(e.dataTransfer.files).filter(f => f.name.endsWith('.kml'));
+        handleFiles(files);
+    });
+
+    function handleFiles(files) {
+        uploadedFiles.push(...files);
+        updateUI();
+    }
+
+    function updateUI() {
+        fileListUI.innerHTML = '';
+        uploadedFiles.forEach((file, index) => {
+            const li = document.createElement('li');
+            li.innerHTML = `<span>${file.name}</span><span style="color: #64748b;">${(file.size / 1024).toFixed(1)} KB</span>`;
+            fileListUI.appendChild(li);
+        });
+
+        const hasFiles = uploadedFiles.length > 0;
+        mergeBtn.disabled = !hasFiles;
+        clearBtn.disabled = !hasFiles;
+        statusText.textContent = hasFiles ? `${uploadedFiles.length} file(s) queued.` : '';
+    }
+
+    function clearFiles() {
+        uploadedFiles = [];
+        fileInput.value = '';
+        updateUI();
+    }
+
+    async function mergeAndDownload() {
+        if (uploadedFiles.length === 0) return;
+
+        statusText.textContent = 'Parsing and merging files...';
+        mergeBtn.disabled = true;
+
+        const parser = new DOMParser();
+        let baseDoc = null;
+        let baseTargetNode = null;
+
+        try {
+            for (let i = 0; i < uploadedFiles.length; i++) {
+                const text = await uploadedFiles[i].text();
+                const doc = parser.parseFromString(text, 'text/xml');
+
+                // Check for XML parsing errors
+                const parseError = doc.querySelector('parsererror');
+                if (parseError) {
+                    throw new Error(`Error parsing "${uploadedFiles[i].name}": Invalid XML.`);
+                }
+
+                if (i === 0) {
+                    // First file serves as the base template
+                    baseDoc = doc;
+                    // Target container is usually <Document>, fallback to <kml>
+                    baseTargetNode = baseDoc.querySelector('Document') || baseDoc.documentElement;
+                } else {
+                    // Extract items from the next file
+                    const sourceTargetNode = doc.querySelector('Document') || doc.documentElement;
+                    
+                    // Clone and append all child nodes to maintain full XML structure
+                    Array.from(sourceTargetNode.childNodes).forEach(node => {
+                        // Skip XML declaration / whitespace text blocks at root level
+                        if (node.nodeType === Node.TEXT_NODE && !node.textContent.trim()) {
+                            return;
+                        }
+                        const importedNode = baseDoc.importNode(node, true);
+                        baseTargetNode.appendChild(importedNode);
+                    });
+                }
+            }
+
+            // Serialize back to XML text
+            const serializer = new XMLSerializer();
+            let mergedKmlText = serializer.serializeToString(baseDoc);
+
+            // Prepend standard XML declaration if missing
+            if (!mergedKmlText.startsWith('<?xml')) {
+                mergedKmlText = '<?xml version="1.0" encoding="UTF-8"?>\n' + mergedKmlText;
+            }
+
+            // Trigger file download
+            const blob = new Blob([mergedKmlText], { type: 'application/vnd.google-earth.kml+xml' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'merged.kml';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+
+            statusText.textContent = 'Successfully merged and downloaded!';
+        } catch (err) {
+            statusText.textContent = 'Failed: ' + err.message;
+            console.error(err);
+        } finally {
+            mergeBtn.disabled = false;
+        }
+    }
+</script>
+
+</body>
+</html>
