@@ -1,0 +1,1942 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KML Plot Studio — GIS Plot Inspector, Sorter & Exporter</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Leaflet CSS & JS for Interactive Map -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- Turf.js for accurate Geodesic Area, Length & Centroid calculations -->
+  <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6/turf.min.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    /* Leaflet map label tooltips */
+    .plot-map-label {
+      background: rgba(15, 23, 42, 0.82);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-size: 11px;
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+      white-space: nowrap;
+    }
+    .plot-map-label::before {
+      display: none;
+    }
+
+    /* Sticky table header shadow */
+    thead th {
+      position: sticky;
+      top: 0;
+      z-index: 15;
+    }
+
+    /* Print styling for clean report generation */
+    @media print {
+      body * {
+        visibility: hidden;
+      }
+      #print-area, #print-area * {
+        visibility: visible;
+      }
+      #print-area {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        padding: 20px;
+        background: white;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- Hidden Print Area -->
+  <div id="print-area" class="hidden"></div>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Top Header & Primary Toolbar -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+          <i data-lucide="map-pinned" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold text-slate-900 leading-tight flex items-center gap-2">
+            KML Plot Studio
+            <span class="text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">GIS & Land Records</span>
+          </h1>
+          <p class="text-xs text-slate-500">Upload KMLs • Natural Sort • Filter & Select Plots • Export KML / CSV / GeoJSON</p>
+        </div>
+      </div>
+
+      <!-- Primary Actions -->
+      <div class="flex flex-wrap items-center gap-2">
+        <label for="kml-file-input" class="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium transition shadow-sm">
+          <i data-lucide="upload" class="w-4 h-4"></i>
+          <span>Upload KML(s)</span>
+        </label>
+        <input id="kml-file-input" type="file" accept=".kml,.xml" multiple class="hidden" />
+
+        <button id="btn-load-sample" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium transition border border-slate-200">
+          <i data-lucide="sparkles" class="w-4 h-4 text-amber-500"></i>
+          <span>Load Sample KML</span>
+        </button>
+
+        <button id="btn-clear-all" type="button" class="hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-rose-50 text-rose-600 text-sm font-medium transition border border-slate-200">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+          <span>Clear</span>
+        </button>
+
+        <!-- View Switcher -->
+        <div id="view-switcher" class="hidden inline-flex rounded-lg bg-slate-100 p-1 border border-slate-200 ml-1">
+          <button data-view="split" class="view-btn px-2.5 py-1 rounded-md text-xs font-semibold bg-white text-slate-900 shadow-sm flex items-center gap-1">
+            <i data-lucide="columns-2" class="w-3.5 h-3.5"></i> Split
+          </button>
+          <button data-view="table" class="view-btn px-2.5 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1">
+            <i data-lucide="table" class="w-3.5 h-3.5"></i> Table
+          </button>
+          <button data-view="map" class="view-btn px-2.5 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1">
+            <i data-lucide="map" class="w-3.5 h-3.5"></i> Map
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Empty State / Drag & Drop Zone -->
+  <main id="drop-zone-empty" class="flex-1 flex items-center justify-center p-6">
+    <div id="drop-area-card" class="max-w-2xl w-full bg-white border-2 border-dashed border-slate-300 hover:border-emerald-500 rounded-2xl p-10 text-center transition-all shadow-sm cursor-pointer">
+      <div class="w-16 h-16 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-4">
+        <i data-lucide="file-up" class="w-8 h-8"></i>
+      </div>
+      <h2 class="text-xl font-bold text-slate-900 mb-2">Drop your KML file(s) here</h2>
+      <p class="text-sm text-slate-500 max-w-md mx-auto mb-6">
+        Supports single or multiple <code class="bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">.kml</code> files with Placemarks, Polygons, MultiGeometries, ExtendedData, and HTML attribute tables.
+      </p>
+      <div class="flex flex-wrap items-center justify-center gap-3">
+        <button type="button" onclick="document.getElementById('kml-file-input').click()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-sm transition inline-flex items-center gap-2">
+          <i data-lucide="folder-open" class="w-4 h-4"></i>
+          Choose KML File
+        </button>
+        <button type="button" onclick="loadSampleKML()" class="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm transition inline-flex items-center gap-2">
+          <i data-lucide="play" class="w-4 h-4 text-emerald-600"></i>
+          Try Sample Cadastral KML (15 Plots)
+        </button>
+      </div>
+      <div class="mt-8 pt-6 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-4 text-left text-xs text-slate-500">
+        <div class="flex items-start gap-2">
+          <i data-lucide="calculator" class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5"></i>
+          <span>Auto-computes Geodesic Area in Acres, Decimals, Gunthas, Hectares & Sq.m</span>
+        </div>
+        <div class="flex items-start gap-2">
+          <i data-lucide="arrow-up-down" class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5"></i>
+          <span>Natural alphanumeric sorting on every column (e.g., Plot 2 before Plot 10)</span>
+        </div>
+        <div class="flex items-start gap-2">
+          <i data-lucide="download" class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5"></i>
+          <span>Export selected plots to clean KML, GeoJSON, CSV, Excel, or Print Report</span>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Main Workspace (Shown once KML is loaded) -->
+  <div id="workspace" class="hidden flex-1 flex flex-col max-w-[1600px] w-full mx-auto px-4 py-4 gap-4">
+
+    <!-- Summary Metrics Bar -->
+    <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+        <div class="text-xs font-medium text-slate-500 flex items-center justify-between">
+          <span>Total Loaded Plots</span>
+          <i data-lucide="layers" class="w-3.5 h-3.5 text-slate-400"></i>
+        </div>
+        <div id="stat-total-plots" class="text-xl font-bold text-slate-900 mt-1">0</div>
+        <div id="stat-filtered-plots" class="text-[11px] text-slate-400 mt-0.5">Showing 0 filtered</div>
+      </div>
+
+      <div class="bg-emerald-50/70 rounded-xl border border-emerald-200 p-3.5 shadow-sm">
+        <div class="text-xs font-semibold text-emerald-800 flex items-center justify-between">
+          <span>Selected Plots</span>
+          <i data-lucide="check-square" class="w-3.5 h-3.5 text-emerald-600"></i>
+        </div>
+        <div id="stat-selected-plots" class="text-xl font-bold text-emerald-700 mt-1">0</div>
+        <div id="stat-selected-pct" class="text-[11px] text-emerald-600 mt-0.5">0% of total</div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">Selected Area (Acres)</div>
+        <div id="stat-area-acres" class="text-xl font-bold text-slate-900 mt-1">0.0000</div>
+        <div id="stat-total-acres" class="text-[11px] text-slate-400 mt-0.5">Total: 0.0000 ac</div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">Decimals / Gunthas</div>
+        <div id="stat-area-decimals" class="text-xl font-bold text-slate-900 mt-1">0.00 <span class="text-xs font-normal text-slate-500">dec</span></div>
+        <div id="stat-area-gunthas" class="text-[11px] text-slate-500 mt-0.5">0.00 Gunthas</div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">Hectares & Sq.m</div>
+        <div id="stat-area-hectares" class="text-xl font-bold text-slate-900 mt-1">0.0000 <span class="text-xs font-normal text-slate-500">ha</span></div>
+        <div id="stat-area-sqm" class="text-[11px] text-slate-500 mt-0.5">0 sq.m</div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">Total Perimeter</div>
+        <div id="stat-perimeter" class="text-xl font-bold text-slate-900 mt-1">0 <span class="text-xs font-normal text-slate-500">m</span></div>
+        <div id="stat-area-sqft" class="text-[11px] text-slate-500 mt-0.5">0 sq.ft</div>
+      </div>
+    </section>
+
+    <!-- Action, Filter & Export Control Bar -->
+    <section class="bg-white rounded-xl border border-slate-200 p-3 shadow-sm flex flex-col gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <!-- Left: Search & Selection Tools -->
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Global Search -->
+          <div class="relative w-64">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input id="global-search" type="text" placeholder="Search plots, owners, attributes..." class="w-full pl-9 pr-8 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition" />
+            <button id="clear-search" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+              <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+
+          <!-- Area Filter Toggle -->
+          <button id="btn-toggle-filters" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition">
+            <i data-lucide="filter" class="w-3.5 h-3.5"></i>
+            <span>Column & Area Filters</span>
+          </button>
+
+          <!-- Selection Quick Buttons -->
+          <div class="h-5 w-px bg-slate-200 mx-0.5 hidden sm:block"></div>
+
+          <button id="btn-select-filtered" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition">
+            <i data-lucide="check-check" class="w-3.5 h-3.5"></i>
+            <span>Select Filtered</span>
+          </button>
+
+          <button id="btn-deselect-all" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 transition">
+            <i data-lucide="square" class="w-3.5 h-3.5"></i>
+            <span>Deselect All</span>
+          </button>
+
+          <button id="btn-invert-selection" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 transition">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span>Invert</span>
+          </button>
+
+          <button id="btn-bulk-select-modal" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition">
+            <i data-lucide="list-checks" class="w-3.5 h-3.5"></i>
+            <span>Bulk Select by Plot ID</span>
+          </button>
+
+          <button id="btn-columns-modal" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 transition">
+            <i data-lucide="columns" class="w-3.5 h-3.5"></i>
+            <span>Columns</span>
+          </button>
+        </div>
+
+        <!-- Right: Export Selected Plots -->
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider mr-1">Output Selected:</span>
+
+          <button onclick="exportSelectedKML()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>Export KML</span>
+          </button>
+
+          <button onclick="exportSelectedGeoJSON()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white shadow-sm transition">
+            <i data-lucide="file-json" class="w-3.5 h-3.5"></i>
+            <span>GeoJSON</span>
+          </button>
+
+          <button onclick="exportSelectedCSV()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition">
+            <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+            <span>CSV / Excel</span>
+          </button>
+
+          <!-- More Export Dropdown -->
+          <div class="relative">
+            <button id="btn-more-export" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition">
+              <span>More</span>
+              <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
+            </button>
+            <div id="more-export-menu" class="hidden absolute right-0 mt-1.5 w-56 bg-white rounded-xl shadow-lg border border-slate-200 py-1.5 z-40 text-xs">
+              <button onclick="copyPlotIDs(); closeMoreMenu();" class="w-full text-left px-3.5 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700">
+                <i data-lucide="copy" class="w-3.5 h-3.5 text-slate-500"></i>
+                Copy Selected Plot Names/IDs
+              </button>
+              <button onclick="copyTableTSV(); closeMoreMenu();" class="w-full text-left px-3.5 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700">
+                <i data-lucide="clipboard-list" class="w-3.5 h-3.5 text-slate-500"></i>
+                Copy Table for Excel / Sheets
+              </button>
+              <div class="my-1 border-t border-slate-100"></div>
+              <button onclick="printReport(); closeMoreMenu();" class="w-full text-left px-3.5 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700">
+                <i data-lucide="printer" class="w-3.5 h-3.5 text-slate-500"></i>
+                Print / Save PDF Summary Report
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Collapsible Advanced Filter Bar -->
+      <div id="advanced-filter-bar" class="hidden pt-3 border-t border-slate-100 flex flex-wrap items-center gap-3 text-xs">
+        <div class="flex items-center gap-1.5">
+          <label class="font-medium text-slate-600">Selection:</label>
+          <select id="filter-selection-status" class="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            <option value="all">All Plots</option>
+            <option value="selected">Selected Only</option>
+            <option value="unselected">Unselected Only</option>
+          </select>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <label class="font-medium text-slate-600">Area (Acres):</label>
+          <input id="filter-min-acres" type="number" step="0.01" placeholder="Min" class="w-20 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          <span class="text-slate-400">to</span>
+          <input id="filter-max-acres" type="number" step="0.01" placeholder="Max" class="w-20 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <label class="font-medium text-slate-600">Geometry:</label>
+          <select id="filter-geom-type" class="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            <option value="all">All Types</option>
+            <option value="Polygon">Polygon</option>
+            <option value="MultiPolygon">MultiPolygon</option>
+            <option value="LineString">LineString</option>
+            <option value="Point">Point</option>
+          </select>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <input id="toggle-col-filters" type="checkbox" class="rounded text-emerald-600 focus:ring-emerald-500" />
+          <label for="toggle-col-filters" class="font-medium text-slate-600 cursor-pointer">Show per-column search inputs</label>
+        </div>
+
+        <button id="btn-reset-filters" type="button" class="ml-auto text-rose-600 hover:text-rose-700 font-semibold underline">
+          Reset Filters
+        </button>
+      </div>
+    </section>
+
+    <!-- Main Split Workspace: Table & Map -->
+    <section id="workspace-grid" class="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 min-h-[540px]">
+      <!-- Data Table Container -->
+      <div id="table-panel" class="lg:col-span-7 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col overflow-hidden">
+        <div class="px-3.5 py-2.5 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between text-xs text-slate-600">
+          <div class="flex items-center gap-2">
+            <span class="font-semibold text-slate-800">Plot Attribute Table</span>
+            <span class="text-slate-400">•</span>
+            <span>Click any header to sort • Shift+Click checkboxes for range select • Double-click cell to edit</span>
+          </div>
+          <div id="sort-indicator" class="text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 hidden"></div>
+        </div>
+
+        <div class="overflow-auto flex-1 max-h-[65vh]">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead id="table-head" class="bg-slate-100 text-slate-700 border-b border-slate-200 select-none">
+              <!-- Dynamic headers rendered by JS -->
+            </thead>
+            <tbody id="table-body" class="divide-y divide-slate-100">
+              <!-- Dynamic rows rendered by JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Interactive Map Container -->
+      <div id="map-panel" class="lg:col-span-5 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col overflow-hidden min-h-[420px]">
+        <div class="px-3.5 py-2 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-2">
+            <span class="font-semibold text-slate-800">Interactive Map</span>
+            <span class="inline-flex items-center gap-1 text-[11px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+              <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Selected
+            </span>
+            <span class="inline-flex items-center gap-1 text-[11px] text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
+              <span class="w-2 h-2 rounded-full bg-blue-500"></span> Unselected
+            </span>
+          </div>
+          <div class="flex items-center gap-2">
+            <label class="inline-flex items-center gap-1 cursor-pointer text-slate-600 font-medium">
+              <input id="toggle-map-labels" type="checkbox" checked class="rounded text-emerald-600 focus:ring-emerald-500" />
+              <span>Labels</span>
+            </label>
+            <button id="btn-fit-map" type="button" class="px-2 py-1 rounded bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-medium transition">
+              Fit All
+            </button>
+            <button id="btn-fit-selected" type="button" class="px-2 py-1 rounded bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-medium transition">
+              Fit Selected
+            </button>
+          </div>
+        </div>
+        <div id="leaflet-map" class="flex-1 w-full min-h-[380px] z-10"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Bulk Select by Plot ID Modal -->
+  <div id="bulk-select-modal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl border border-slate-200">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="list-checks" class="w-4 h-4 text-indigo-600"></i>
+          Bulk Select by Plot Name / Number
+        </h3>
+        <button onclick="closeBulkModal()" class="text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="py-3 text-xs text-slate-600 space-y-2">
+        <p>Paste plot names or numbers separated by commas, spaces, or new lines (e.g., <code class="bg-slate-100 px-1 rounded">101, 104, 112</code>):</p>
+        <textarea id="bulk-plot-input" rows="5" placeholder="101, 102, 105&#10;Plot 12&#10;204/A" class="w-full p-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+        <div class="flex items-center gap-3 pt-1">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="radio" name="bulk-mode" value="replace" checked class="text-indigo-600" />
+            <span>Replace current selection</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="radio" name="bulk-mode" value="add" class="text-indigo-600" />
+            <span>Add to selection</span>
+          </label>
+        </div>
+      </div>
+      <div class="pt-3 border-t border-slate-100 flex justify-end gap-2">
+        <button onclick="closeBulkModal()" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700">Cancel</button>
+        <button onclick="applyBulkSelect()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm">Select Matching Plots</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Column Visibility Modal -->
+  <div id="columns-modal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl border border-slate-200">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="columns" class="w-4 h-4 text-emerald-600"></i>
+          Configure Visible & Export Columns
+        </h3>
+        <button onclick="closeColumnsModal()" class="text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="columns-checklist" class="py-3 max-h-72 overflow-y-auto space-y-1.5 text-xs">
+        <!-- Populated dynamically -->
+      </div>
+      <div class="pt-3 border-t border-slate-100 flex justify-between items-center">
+        <button onclick="toggleAllColumns(true)" class="text-xs font-semibold text-emerald-600 hover:underline">Show All</button>
+        <button onclick="closeColumnsModal()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // APPLICATION STATE
+    // =========================================================================
+    const state = {
+      plots: [],              // Array of normalized plot objects
+      columns: [],            // Array of { key, label, visible, isNumeric, isEditable }
+      columnFilters: {},      // { [colKey]: filterString }
+      showColFilters: false,
+      globalSearch: '',
+      selectionFilter: 'all', // 'all' | 'selected' | 'unselected'
+      minAcres: '',
+      maxAcres: '',
+      geomFilter: 'all',
+      sortKey: 'name',
+      sortDir: 'asc',         // 'asc' | 'desc'
+      lastClickedIndex: null, // For Shift+Click range selection
+      viewMode: 'split',      // 'split' | 'table' | 'map'
+      showMapLabels: true,
+    };
+
+    let map = null;
+    let geoJsonLayer = null;
+    let baseLayers = {};
+    const plotLayerMap = new Map(); // plot.id -> Leaflet layer
+
+    // Natural alphanumeric collator (so "Plot 2" comes before "Plot 10")
+    const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+    // =========================================================================
+    // INITIALIZATION & EVENT LISTENERS
+    // =========================================================================
+    document.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      initEventListeners();
+    });
+
+    function initEventListeners() {
+      const fileInput = document.getElementById('kml-file-input');
+      const dropCard = document.getElementById('drop-area-card');
+
+      fileInput.addEventListener('change', (e) => {
+        if (e.target.files.length > 0) {
+          handleFilesUpload(e.target.files);
+          e.target.value = '';
+        }
+      });
+
+      // Drag and drop on empty state & whole document
+      ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(evtName => {
+        document.body.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        });
+      });
+
+      dropCard.addEventListener('dragover', () => {
+        dropCard.classList.add('border-emerald-500', 'bg-emerald-50/40');
+      });
+      dropCard.addEventListener('dragleave', () => {
+        dropCard.classList.remove('border-emerald-500', 'bg-emerald-50/40');
+      });
+      dropCard.addEventListener('drop', (e) => {
+        dropCard.classList.remove('border-emerald-500', 'bg-emerald-50/40');
+        if (e.dataTransfer.files.length > 0) {
+          handleFilesUpload(e.dataTransfer.files);
+        }
+      });
+
+      // Also allow dropping onto workspace when already loaded
+      document.getElementById('workspace').addEventListener('drop', (e) => {
+        if (e.dataTransfer.files.length > 0) {
+          handleFilesUpload(e.dataTransfer.files);
+        }
+      });
+
+      // Toolbar Buttons
+      document.getElementById('btn-load-sample').addEventListener('click', loadSampleKML);
+      document.getElementById('btn-clear-all').addEventListener('click', clearAllData);
+
+      // View Switcher
+      document.querySelectorAll('.view-btn').forEach(btn => {
+        btn.addEventListener('click', () => setViewMode(btn.dataset.view));
+      });
+
+      // Global Search
+      const searchInput = document.getElementById('global-search');
+      const clearSearchBtn = document.getElementById('clear-search');
+      searchInput.addEventListener('input', (e) => {
+        state.globalSearch = e.target.value.trim();
+        clearSearchBtn.classList.toggle('hidden', !state.globalSearch);
+        renderAll();
+      });
+      clearSearchBtn.addEventListener('click', () => {
+        searchInput.value = '';
+        state.globalSearch = '';
+        clearSearchBtn.classList.add('hidden');
+        renderAll();
+      });
+
+      // Toggle Advanced Filters
+      document.getElementById('btn-toggle-filters').addEventListener('click', () => {
+        document.getElementById('advanced-filter-bar').classList.toggle('hidden');
+      });
+
+      // Advanced Filter Inputs
+      document.getElementById('filter-selection-status').addEventListener('change', (e) => {
+        state.selectionFilter = e.target.value;
+        renderAll();
+      });
+      document.getElementById('filter-min-acres').addEventListener('input', (e) => {
+        state.minAcres = e.target.value;
+        renderAll();
+      });
+      document.getElementById('filter-max-acres').addEventListener('input', (e) => {
+        state.maxAcres = e.target.value;
+        renderAll();
+      });
+      document.getElementById('filter-geom-type').addEventListener('change', (e) => {
+        state.geomFilter = e.target.value;
+        renderAll();
+      });
+      document.getElementById('toggle-col-filters').addEventListener('change', (e) => {
+        state.showColFilters = e.target.checked;
+        renderTableHead();
+      });
+      document.getElementById('btn-reset-filters').addEventListener('click', () => {
+        state.globalSearch = '';
+        state.selectionFilter = 'all';
+        state.minAcres = '';
+        state.maxAcres = '';
+        state.geomFilter = 'all';
+        state.columnFilters = {};
+        document.getElementById('global-search').value = '';
+        document.getElementById('clear-search').classList.add('hidden');
+        document.getElementById('filter-selection-status').value = 'all';
+        document.getElementById('filter-min-acres').value = '';
+        document.getElementById('filter-max-acres').value = '';
+        document.getElementById('filter-geom-type').value = 'all';
+        renderAll();
+        showToast('All filters reset', 'info');
+      });
+
+      // Selection Controls
+      document.getElementById('btn-select-filtered').addEventListener('click', () => {
+        const filtered = getFilteredAndSortedPlots();
+        filtered.forEach(p => p.selected = true);
+        renderAll();
+        showToast(`Selected ${filtered.length} filtered plot(s)`, 'success');
+      });
+
+      document.getElementById('btn-deselect-all').addEventListener('click', () => {
+        state.plots.forEach(p => p.selected = false);
+        renderAll();
+        showToast('Deselected all plots', 'info');
+      });
+
+      document.getElementById('btn-invert-selection').addEventListener('click', () => {
+        const filteredIds = new Set(getFilteredAndSortedPlots().map(p => p.id));
+        state.plots.forEach(p => {
+          if (filteredIds.has(p.id)) p.selected = !p.selected;
+        });
+        renderAll();
+        showToast('Inverted selection for visible plots', 'info');
+      });
+
+      // Modals
+      document.getElementById('btn-bulk-select-modal').addEventListener('click', () => {
+        document.getElementById('bulk-select-modal').classList.remove('hidden');
+        document.getElementById('bulk-plot-input').focus();
+      });
+
+      document.getElementById('btn-columns-modal').addEventListener('click', () => {
+        renderColumnsChecklist();
+        document.getElementById('columns-modal').classList.remove('hidden');
+      });
+
+      // More Export Menu
+      document.getElementById('btn-more-export').addEventListener('click', (e) => {
+        e.stopPropagation();
+        document.getElementById('more-export-menu').classList.toggle('hidden');
+      });
+      document.addEventListener('click', () => closeMoreMenu());
+
+      // Map Controls
+      document.getElementById('toggle-map-labels').addEventListener('change', (e) => {
+        state.showMapLabels = e.target.checked;
+        renderMap();
+      });
+      document.getElementById('btn-fit-map').addEventListener('click', () => fitMapToPlots(false));
+      document.getElementById('btn-fit-selected').addEventListener('click', () => fitMapToPlots(true));
+    }
+
+    function closeMoreMenu() {
+      document.getElementById('more-export-menu').classList.add('hidden');
+    }
+
+    function closeBulkModal() {
+      document.getElementById('bulk-select-modal').classList.add('hidden');
+    }
+
+    function closeColumnsModal() {
+      document.getElementById('columns-modal').classList.add('hidden');
+    }
+
+    // =========================================================================
+    // KML PARSING ENGINE
+    // =========================================================================
+    async function handleFilesUpload(fileList) {
+      const files = Array.from(fileList);
+      let newlyAddedCount = 0;
+
+      for (const file of files) {
+        try {
+          const text = await file.text();
+          const parsedPlots = parseKMLString(text, file.name);
+          state.plots.push(...parsedPlots);
+          newlyAddedCount += parsedPlots.length;
+        } catch (err) {
+          console.error(err);
+          showToast(`Failed to parse ${file.name}: ${err.message}`, 'error');
+        }
+      }
+
+      if (newlyAddedCount > 0) {
+        rebuildColumns();
+        activateWorkspace();
+        renderAll();
+        setTimeout(() => fitMapToPlots(false), 150);
+        showToast(`Loaded ${newlyAddedCount} plot(s) from ${files.length} file(s)`, 'success');
+      } else {
+        showToast('No valid Placemark geometries found in KML', 'error');
+      }
+    }
+
+    function parseKMLString(kmlText, fileName) {
+      const parser = new DOMParser();
+      const xmlDoc = parser.parseFromString(kmlText, 'text/xml');
+      const parserError = xmlDoc.querySelector('parsererror');
+      if (parserError) {
+        throw new Error('Invalid XML/KML format');
+      }
+
+      const placemarks = Array.from(xmlDoc.getElementsByTagName('Placemark'));
+      const results = [];
+
+      placemarks.forEach((pm, idx) => {
+        const nameEl = pm.getElementsByTagName('name')[0];
+        const descEl = pm.getElementsByTagName('description')[0];
+        const rawName = nameEl ? nameEl.textContent.trim() : `Plot_${state.plots.length + idx + 1}`;
+        const rawDesc = descEl ? descEl.textContent.trim() : '';
+
+        // Extract attributes from ExtendedData & HTML tables inside <description>
+        const attributes = {};
+
+        // 1. Parse <Data name="..."> and <SimpleData name="...">
+        const dataNodes = pm.getElementsByTagName('Data');
+        for (let d of dataNodes) {
+          const key = d.getAttribute('name');
+          const valNode = d.getElementsByTagName('value')[0];
+          if (key && valNode) {
+            attributes[key.trim()] = valNode.textContent.trim();
+          }
+        }
+        const simpleDataNodes = pm.getElementsByTagName('SimpleData');
+        for (let sd of simpleDataNodes) {
+          const key = sd.getAttribute('name');
+          if (key) {
+            attributes[key.trim()] = sd.textContent.trim();
+          }
+        }
+
+        // 2. Parse HTML <table> or key:value pairs inside <description> (common in QGIS/ArcGIS/Revenue exports)
+        let plainDescription = rawDesc;
+        if (rawDesc && (rawDesc.includes('<table') || rawDesc.includes('<tr') || rawDesc.includes('<td'))) {
+          try {
+            const htmlDoc = parser.parseFromString(rawDesc, 'text/html');
+            const rows = htmlDoc.querySelectorAll('tr');
+            rows.forEach(tr => {
+              const cells = tr.querySelectorAll('th, td');
+              if (cells.length >= 2) {
+                const k = cells[0].textContent.replace(/[:\s]+$/g, '').trim();
+                const v = cells[1].textContent.trim();
+                if (k && v && k.toLowerCase() !== 'field' && k.toLowerCase() !== 'attribute') {
+                  if (!attributes[k]) attributes[k] = v;
+                }
+              }
+            });
+            plainDescription = htmlDoc.body.textContent.replace(/\s+/g, ' ').trim();
+          } catch (e) {
+            // Fallback to stripped tags
+            plainDescription = rawDesc.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+          }
+        } else if (rawDesc) {
+          plainDescription = rawDesc.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+        }
+
+        // 3. Extract Geometry -> GeoJSON Feature
+        const geojsonGeom = extractGeometryFromPlacemark(pm);
+        if (!geojsonGeom) return; // Skip placemarks without coordinates
+
+        const feature = {
+          type: 'Feature',
+          geometry: geojsonGeom,
+          properties: { name: rawName, ...attributes }
+        };
+
+        // 4. Calculate Geodesic Area, Perimeter & Centroid using Turf.js
+        let areaSqM = 0;
+        let perimeterM = 0;
+        let centroidLat = 0;
+        let centroidLon = 0;
+
+        try {
+          if (geojsonGeom.type === 'Polygon' || geojsonGeom.type === 'MultiPolygon') {
+            areaSqM = turf.area(feature);
+            const line = turf.polygonToLine(feature);
+            perimeterM = turf.length(line, { units: 'meters' });
+          } else if (geojsonGeom.type === 'LineString' || geojsonGeom.type === 'MultiLineString') {
+            perimeterM = turf.length(feature, { units: 'meters' });
+          }
+          const center = turf.centroid(feature);
+          centroidLon = center.geometry.coordinates[0];
+          centroidLat = center.geometry.coordinates[1];
+        } catch (e) {
+          console.warn('Geodesic calculation warning:', e);
+        }
+
+        // Standard unit conversions
+        const areaAcres = areaSqM / 4046.8564224;
+        const areaHectares = areaSqM / 10000;
+        const areaDecimals = areaAcres * 100;   // 1 Acre = 100 Decimals
+        const areaGunthas = areaAcres * 40;     // 1 Acre = 40 Gunthas
+        const areaSqFt = areaSqM * 10.7639104;
+
+        // Preserve original KML snippet for clean KML export
+        const serializer = new XMLSerializer();
+        const rawPlacemarkXML = serializer.serializeToString(pm);
+
+        results.push({
+          id: 'plot_' + Math.random().toString(36).substring(2, 10),
+          selected: true, // Default selected on upload so user can uncheck or filter
+          sourceFile: fileName,
+          name: rawName,
+          description: plainDescription,
+          remarks: '',
+          geomType: geojsonGeom.type,
+          geometry: geojsonGeom,
+          areaSqM,
+          areaAcres,
+          areaHectares,
+          areaDecimals,
+          areaGunthas,
+          areaSqFt,
+          perimeterM,
+          centroidLat,
+          centroidLon,
+          attributes,
+          rawPlacemarkXML
+        });
+      });
+
+      return results;
+    }
+
+    function extractGeometryFromPlacemark(pm) {
+      // Check MultiGeometry
+      const multiGeom = pm.getElementsByTagName('MultiGeometry')[0];
+      if (multiGeom) {
+        const polygons = Array.from(multiGeom.getElementsByTagName('Polygon'));
+        if (polygons.length > 0) {
+          const coords = polygons.map(poly => parsePolygonCoordinates(poly)).filter(Boolean);
+          if (coords.length === 1) return { type: 'Polygon', coordinates: coords[0] };
+          if (coords.length > 1) return { type: 'MultiPolygon', coordinates: coords };
+        }
+        const lines = Array.from(multiGeom.getElementsByTagName('LineString'));
+        if (lines.length > 0) {
+          const coords = lines.map(l => parseCoordString(l.getElementsByTagName('coordinates')[0]?.textContent)).filter(c => c.length > 0);
+          if (coords.length === 1) return { type: 'LineString', coordinates: coords[0] };
+          if (coords.length > 1) return { type: 'MultiLineString', coordinates: coords };
+        }
+      }
+
+      // Single Polygon
+      const polygon = pm.getElementsByTagName('Polygon')[0];
+      if (polygon) {
+        const coords = parsePolygonCoordinates(polygon);
+        if (coords) return { type: 'Polygon', coordinates: coords };
+      }
+
+      // Single LineString
+      const lineString = pm.getElementsByTagName('LineString')[0];
+      if (lineString) {
+        const coordNode = lineString.getElementsByTagName('coordinates')[0];
+        if (coordNode) {
+          const coords = parseCoordString(coordNode.textContent);
+          if (coords.length > 0) return { type: 'LineString', coordinates: coords };
+        }
+      }
+
+      // Single Point
+      const point = pm.getElementsByTagName('Point')[0];
+      if (point) {
+        const coordNode = point.getElementsByTagName('coordinates')[0];
+        if (coordNode) {
+          const coords = parseCoordString(coordNode.textContent);
+          if (coords.length > 0) return { type: 'Point', coordinates: coords[0] };
+        }
+      }
+
+      return null;
+    }
+
+    function parsePolygonCoordinates(polygonEl) {
+      const rings = [];
+      const outer = polygonEl.getElementsByTagName('outerBoundaryIs')[0];
+      if (outer) {
+        const coordNode = outer.getElementsByTagName('coordinates')[0];
+        if (coordNode) {
+          const ring = parseCoordString(coordNode.textContent);
+          if (ring.length >= 3) rings.push(ring);
+        }
+      }
+      const inners = Array.from(polygonEl.getElementsByTagName('innerBoundaryIs'));
+      inners.forEach(inner => {
+        const coordNode = inner.getElementsByTagName('coordinates')[0];
+        if (coordNode) {
+          const ring = parseCoordString(coordNode.textContent);
+          if (ring.length >= 3) rings.push(ring);
+        }
+      });
+      return rings.length > 0 ? rings : null;
+    }
+
+    function parseCoordString(str) {
+      if (!str) return [];
+      return str
+        .trim()
+        .split(/\s+/)
+        .map(tuple => {
+          const parts = tuple.split(',').map(Number);
+          if (parts.length >= 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+            return parts.length >= 3 && !isNaN(parts[2]) ? [parts[0], parts[1], parts[2]] : [parts[0], parts[1]];
+          }
+          return null;
+        })
+        .filter(Boolean);
+    }
+
+    // =========================================================================
+    // COLUMN MANAGEMENT
+    // =========================================================================
+    function rebuildColumns() {
+      const existingVis = new Map(state.columns.map(c => [c.key, c.visible]));
+
+      // Collect all dynamic attribute keys across all loaded plots
+      const dynamicKeys = new Set();
+      state.plots.forEach(p => {
+        Object.keys(p.attributes).forEach(k => dynamicKeys.add(k));
+      });
+
+      const baseCols = [
+        { key: 'name', label: 'Plot Name / No', visible: true, isNumeric: false, isEditable: true },
+      ];
+
+      const dynamicCols = Array.from(dynamicKeys).map(k => ({
+        key: `attr:${k}`,
+        label: k,
+        visible: existingVis.has(`attr:${k}`) ? existingVis.get(`attr:${k}`) : true,
+        isNumeric: false,
+        isEditable: true
+      }));
+
+      const metricCols = [
+        { key: 'areaAcres', label: 'Area (Acres)', visible: true, isNumeric: true, isEditable: false },
+        { key: 'areaDecimals', label: 'Decimals', visible: true, isNumeric: true, isEditable: false },
+        { key: 'areaGunthas', label: 'Gunthas', visible: false, isNumeric: true, isEditable: false },
+        { key: 'areaHectares', label: 'Hectares', visible: false, isNumeric: true, isEditable: false },
+        { key: 'areaSqM', label: 'Area (Sq.m)', visible: true, isNumeric: true, isEditable: false },
+        { key: 'perimeterM', label: 'Perimeter (m)', visible: false, isNumeric: true, isEditable: false },
+        { key: 'remarks', label: 'Remarks / Tag', visible: true, isNumeric: false, isEditable: true },
+        { key: 'description', label: 'Description', visible: dynamicCols.length === 0, isNumeric: false, isEditable: true },
+        { key: 'centroidLat', label: 'Latitude', visible: false, isNumeric: true, isEditable: false },
+        { key: 'centroidLon', label: 'Longitude', visible: false, isNumeric: true, isEditable: false },
+        { key: 'sourceFile', label: 'Source File', visible: false, isNumeric: false, isEditable: false },
+      ];
+
+      const merged = [...baseCols, ...dynamicCols, ...metricCols];
+      merged.forEach(col => {
+        if (existingVis.has(col.key)) {
+          col.visible = existingVis.get(col.key);
+        }
+      });
+
+      state.columns = merged;
+    }
+
+    function getCellValue(plot, colKey) {
+      if (colKey.startsWith('attr:')) {
+        const attrKey = colKey.slice(5);
+        return plot.attributes[attrKey] ?? '';
+      }
+      return plot[colKey] ?? '';
+    }
+
+    function setCellValue(plot, colKey, newValue) {
+      if (colKey.startsWith('attr:')) {
+        const attrKey = colKey.slice(5);
+        plot.attributes[attrKey] = newValue;
+      } else {
+        plot[colKey] = newValue;
+      }
+    }
+
+    function formatCellDisplay(plot, col) {
+      const val = getCellValue(plot, col.key);
+      if (col.key === 'areaAcres' || col.key === 'areaHectares') return Number(val).toFixed(4);
+      if (col.key === 'areaDecimals' || col.key === 'areaGunthas') return Number(val).toFixed(2);
+      if (col.key === 'areaSqM' || col.key === 'perimeterM') return Number(val).toLocaleString(undefined, { maximumFractionDigits: 1 });
+      if (col.key === 'centroidLat' || col.key === 'centroidLon') return Number(val).toFixed(6);
+      return val;
+    }
+
+    // =========================================================================
+    // FILTERING & NATURAL SORTING
+    // =========================================================================
+    function getFilteredAndSortedPlots() {
+      const q = state.globalSearch.toLowerCase();
+      const minAc = state.minAcres !== '' ? parseFloat(state.minAcres) : null;
+      const maxAc = state.maxAcres !== '' ? parseFloat(state.maxAcres) : null;
+
+      const filtered = state.plots.filter(plot => {
+        // Selection status filter
+        if (state.selectionFilter === 'selected' && !plot.selected) return false;
+        if (state.selectionFilter === 'unselected' && plot.selected) return false;
+
+        // Area filter
+        if (minAc !== null && !isNaN(minAc) && plot.areaAcres < minAc) return false;
+        if (maxAc !== null && !isNaN(maxAc) && plot.areaAcres > maxAc) return false;
+
+        // Geometry type filter
+        if (state.geomFilter !== 'all' && plot.geomType !== state.geomFilter) return false;
+
+        // Per-column filters
+        for (const [colKey, filterVal] of Object.entries(state.columnFilters)) {
+          if (!filterVal) continue;
+          const cellStr = String(getCellValue(plot, colKey)).toLowerCase();
+          if (!cellStr.includes(filterVal.toLowerCase())) return false;
+        }
+
+        // Global search across all fields
+        if (q) {
+          const searchable = [
+            plot.name,
+            plot.description,
+            plot.remarks,
+            plot.sourceFile,
+            ...Object.values(plot.attributes)
+          ].join(' ').toLowerCase();
+          if (!searchable.includes(q)) return false;
+        }
+
+        return true;
+      });
+
+      // Natural alphanumeric & numeric sorting
+      const sortCol = state.columns.find(c => c.key === state.sortKey);
+      const dirMultiplier = state.sortDir === 'asc' ? 1 : -1;
+
+      filtered.sort((a, b) => {
+        const valA = getCellValue(a, state.sortKey);
+        const valB = getCellValue(b, state.sortKey);
+
+        if (sortCol && sortCol.isNumeric) {
+          return (Number(valA) - Number(valB)) * dirMultiplier;
+        }
+
+        // Try numeric comparison if both strings are pure numbers
+        const numA = parseFloat(valA);
+        const numB = parseFloat(valB);
+        if (!isNaN(numA) && !isNaN(numB) && String(numA) === String(valA).trim() && String(numB) === String(valB).trim()) {
+          return (numA - numB) * dirMultiplier;
+        }
+
+        return naturalCollator.compare(String(valA), String(valB)) * dirMultiplier;
+      });
+
+      return filtered;
+    }
+
+    // =========================================================================
+    // RENDERING: WORKSPACE, SUMMARY, TABLE & MAP
+    // =========================================================================
+    function activateWorkspace() {
+      document.getElementById('drop-zone-empty').classList.add('hidden');
+      document.getElementById('workspace').classList.remove('hidden');
+      document.getElementById('btn-clear-all').classList.remove('hidden');
+      document.getElementById('view-switcher').classList.remove('hidden');
+
+      if (!map) {
+        initLeafletMap();
+      }
+    }
+
+    function clearAllData() {
+      state.plots = [];
+      state.columns = [];
+      state.columnFilters = {};
+      state.lastClickedIndex = null;
+      document.getElementById('workspace').classList.add('hidden');
+      document.getElementById('drop-zone-empty').classList.remove('hidden');
+      document.getElementById('btn-clear-all').classList.add('hidden');
+      document.getElementById('view-switcher').classList.add('hidden');
+      showToast('Cleared all loaded KML data', 'info');
+    }
+
+    function setViewMode(mode) {
+      state.viewMode = mode;
+      const tablePanel = document.getElementById('table-panel');
+      const mapPanel = document.getElementById('map-panel');
+
+      document.querySelectorAll('.view-btn').forEach(btn => {
+        const active = btn.dataset.view === mode;
+        btn.classList.toggle('bg-white', active);
+        btn.classList.toggle('text-slate-900', active);
+        btn.classList.toggle('shadow-sm', active);
+        btn.classList.toggle('text-slate-600', !active);
+      });
+
+      if (mode === 'split') {
+        tablePanel.classList.remove('hidden', 'lg:col-span-12');
+        tablePanel.classList.add('lg:col-span-7');
+        mapPanel.classList.remove('hidden', 'lg:col-span-12');
+        mapPanel.classList.add('lg:col-span-5');
+      } else if (mode === 'table') {
+        tablePanel.classList.remove('hidden', 'lg:col-span-7');
+        tablePanel.classList.add('lg:col-span-12');
+        mapPanel.classList.add('hidden');
+      } else if (mode === 'map') {
+        mapPanel.classList.remove('hidden', 'lg:col-span-5');
+        mapPanel.classList.add('lg:col-span-12');
+        tablePanel.classList.add('hidden');
+      }
+
+      if (map && mode !== 'table') {
+        setTimeout(() => map.invalidateSize(), 100);
+      }
+    }
+
+    function renderAll() {
+      const filteredPlots = getFilteredAndSortedPlots();
+      updateSummaryMetrics(filteredPlots);
+      renderTableHead();
+      renderTableBody(filteredPlots);
+      renderMap(filteredPlots);
+      lucide.createIcons();
+    }
+
+    function updateSummaryMetrics(filteredPlots) {
+      const total = state.plots.length;
+      const selectedPlots = state.plots.filter(p => p.selected);
+      const selCount = selectedPlots.length;
+
+      const totalAcresAll = state.plots.reduce((sum, p) => sum + p.areaAcres, 0);
+      const selAcres = selectedPlots.reduce((sum, p) => sum + p.areaAcres, 0);
+      const selDecimals = selectedPlots.reduce((sum, p) => sum + p.areaDecimals, 0);
+      const selGunthas = selectedPlots.reduce((sum, p) => sum + p.areaGunthas, 0);
+      const selHectares = selectedPlots.reduce((sum, p) => sum + p.areaHectares, 0);
+      const selSqM = selectedPlots.reduce((sum, p) => sum + p.areaSqM, 0);
+      const selSqFt = selectedPlots.reduce((sum, p) => sum + p.areaSqFt, 0);
+      const selPerim = selectedPlots.reduce((sum, p) => sum + p.perimeterM, 0);
+
+      document.getElementById('stat-total-plots').textContent = total;
+      document.getElementById('stat-filtered-plots').textContent = `Showing ${filteredPlots.length} filtered`;
+
+      document.getElementById('stat-selected-plots').textContent = selCount;
+      const pct = total > 0 ? Math.round((selCount / total) * 100) : 0;
+      document.getElementById('stat-selected-pct').textContent = `${pct}% of total`;
+
+      document.getElementById('stat-area-acres').textContent = selAcres.toFixed(4);
+      document.getElementById('stat-total-acres').textContent = `Total: ${totalAcresAll.toFixed(4)} ac`;
+
+      document.getElementById('stat-area-decimals').innerHTML = `${selDecimals.toFixed(2)} <span class="text-xs font-normal text-slate-500">dec</span>`;
+      document.getElementById('stat-area-gunthas').textContent = `${selGunthas.toFixed(2)} Gunthas`;
+
+      document.getElementById('stat-area-hectares').innerHTML = `${selHectares.toFixed(4)} <span class="text-xs font-normal text-slate-500">ha</span>`;
+      document.getElementById('stat-area-sqm').textContent = `${Math.round(selSqM).toLocaleString()} sq.m`;
+
+      document.getElementById('stat-perimeter').innerHTML = `${Math.round(selPerim).toLocaleString()} <span class="text-xs font-normal text-slate-500">m</span>`;
+      document.getElementById('stat-area-sqft').textContent = `${Math.round(selSqFt).toLocaleString()} sq.ft`;
+    }
+
+    function renderTableHead() {
+      const thead = document.getElementById('table-head');
+      const visibleCols = state.columns.filter(c => c.visible);
+      const filtered = getFilteredAndSortedPlots();
+      const allFilteredSelected = filtered.length > 0 && filtered.every(p => p.selected);
+
+      let headerRow = `<tr class="border-b border-slate-200">
+        <th class="px-3 py-2.5 w-10 bg-slate-100 text-center">
+          <input id="master-checkbox" type="checkbox" ${allFilteredSelected ? 'checked' : ''} title="Toggle select all visible rows" class="rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer" />
+        </th>
+        <th class="px-2 py-2.5 w-10 bg-slate-100 text-slate-400 font-semibold text-center">#</th>`;
+
+      visibleCols.forEach(col => {
+        const isSorted = state.sortKey === col.key;
+        const sortIcon = isSorted
+          ? (state.sortDir === 'asc' ? 'arrow-up' : 'arrow-down')
+          : 'arrow-up-down';
+        const activeClass = isSorted ? 'text-emerald-700 bg-emerald-50/70' : 'text-slate-700 hover:bg-slate-200/60';
+        const alignClass = col.isNumeric ? 'text-right justify-end' : 'text-left justify-start';
+
+        headerRow += `
+          <th data-sort-key="${col.key}" class="sort-header px-3 py-2.5 bg-slate-100 cursor-pointer transition whitespace-nowrap ${activeClass}">
+            <div class="flex items-center gap-1.5 ${alignClass}">
+              <span>${escapeHTML(col.label)}</span>
+              <i data-lucide="${sortIcon}" class="w-3.5 h-3.5 ${isSorted ? 'text-emerald-600' : 'text-slate-400'}"></i>
+            </div>
+          </th>`;
+      });
+
+      headerRow += `<th class="px-3 py-2.5 bg-slate-100 text-center w-16">Map</th></tr>`;
+
+      // Optional per-column search row
+      let filterRow = '';
+      if (state.showColFilters) {
+        filterRow = `<tr class="bg-slate-50 border-b border-slate-200">
+          <th class="p-1.5 bg-slate-50"></th>
+          <th class="p-1.5 bg-slate-50"></th>`;
+        visibleCols.forEach(col => {
+          const val = state.columnFilters[col.key] || '';
+          filterRow += `
+            <th class="p-1.5 bg-slate-50">
+              <input data-col-filter="${col.key}" type="text" value="${escapeHTML(val)}" placeholder="Filter..." class="col-filter-input w-full px-2 py-1 text-[11px] font-normal bg-white border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-500" />
+            </th>`;
+        });
+        filterRow += `<th class="p-1.5 bg-slate-50"></th></tr>`;
+      }
+
+      thead.innerHTML = headerRow + filterRow;
+
+      // Update sort indicator badge
+      const sortInd = document.getElementById('sort-indicator');
+      const activeCol = state.columns.find(c => c.key === state.sortKey);
+      if (activeCol) {
+        sortInd.classList.remove('hidden');
+        sortInd.textContent = `Sorted by ${activeCol.label} (${state.sortDir.toUpperCase()})`;
+      }
+
+      // Attach header listeners
+      document.getElementById('master-checkbox').addEventListener('change', (e) => {
+        const checked = e.target.checked;
+        filtered.forEach(p => p.selected = checked);
+        renderAll();
+      });
+
+      thead.querySelectorAll('.sort-header').forEach(th => {
+        th.addEventListener('click', () => {
+          const key = th.dataset.sortKey;
+          if (state.sortKey === key) {
+            state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+          } else {
+            state.sortKey = key;
+            state.sortDir = 'asc';
+          }
+          renderAll();
+        });
+      });
+
+      if (state.showColFilters) {
+        thead.querySelectorAll('.col-filter-input').forEach(input => {
+          input.addEventListener('input', (e) => {
+            state.columnFilters[e.target.dataset.colFilter] = e.target.value;
+            const updatedFiltered = getFilteredAndSortedPlots();
+            updateSummaryMetrics(updatedFiltered);
+            renderTableBody(updatedFiltered);
+            renderMap(updatedFiltered);
+            lucide.createIcons();
+          });
+        });
+      }
+    }
+
+    function renderTableBody(filteredPlots) {
+      const tbody = document.getElementById('table-body');
+      const visibleCols = state.columns.filter(c => c.visible);
+
+      if (filteredPlots.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="${visibleCols.length + 3}" class="py-12 text-center text-slate-400">
+              No plots match your current filter criteria.
+            </td>
+          </tr>`;
+        return;
+      }
+
+      const rowsHTML = filteredPlots.map((plot, rowIdx) => {
+        const rowBg = plot.selected
+          ? 'bg-emerald-50/45 hover:bg-emerald-50/80'
+          : 'bg-white hover:bg-slate-50';
+
+        let cells = `
+          <td class="px-3 py-2 text-center">
+            <input type="checkbox" data-plot-id="${plot.id}" data-row-idx="${rowIdx}" ${plot.selected ? 'checked' : ''} class="row-checkbox rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer" />
+          </td>
+          <td class="px-2 py-2 text-center text-slate-400 font-mono text-[11px]">${rowIdx + 1}</td>`;
+
+        visibleCols.forEach(col => {
+          const displayVal = formatCellDisplay(plot, col);
+          const alignClass = col.isNumeric ? 'text-right font-mono' : 'text-left';
+          const boldClass = col.key === 'name' ? 'font-semibold text-slate-900' : 'text-slate-700';
+          const editableAttr = col.isEditable ? `data-editable="true" data-col-key="${col.key}" title="Double-click to edit"` : '';
+
+          cells += `
+            <td ${editableAttr} class="px-3 py-2 whitespace-nowrap max-w-[240px] truncate ${alignClass} ${boldClass} ${col.isEditable ? 'cursor-text hover:bg-amber-50/60' : ''}">
+              ${escapeHTML(String(displayVal))}
+            </td>`;
+        });
+
+        cells += `
+          <td class="px-3 py-2 text-center">
+            <button data-zoom-id="${plot.id}" title="Zoom to plot on map" class="zoom-plot-btn p-1 rounded hover:bg-slate-200 text-slate-600 hover:text-emerald-700 transition">
+              <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+            </button>
+          </td>`;
+
+        return `<tr id="row_${plot.id}" class="transition ${rowBg}">${cells}</tr>`;
+      }).join('');
+
+      tbody.innerHTML = rowsHTML;
+
+      // Checkbox click with Shift+Click range selection support
+      tbody.querySelectorAll('.row-checkbox').forEach(cb => {
+        cb.addEventListener('click', (e) => {
+          const plotId = cb.dataset.plotId;
+          const currentIdx = parseInt(cb.dataset.rowIdx, 10);
+          const targetPlot = state.plots.find(p => p.id === plotId);
+          if (!targetPlot) return;
+
+          if (e.shiftKey && state.lastClickedIndex !== null) {
+            const start = Math.min(state.lastClickedIndex, currentIdx);
+            const end = Math.max(state.lastClickedIndex, currentIdx);
+            const newState = cb.checked;
+            for (let i = start; i <= end; i++) {
+              if (filteredPlots[i]) filteredPlots[i].selected = newState;
+            }
+          } else {
+            targetPlot.selected = cb.checked;
+          }
+
+          state.lastClickedIndex = currentIdx;
+          renderAll();
+        });
+      });
+
+      // Zoom to plot button
+      tbody.querySelectorAll('.zoom-plot-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          zoomToPlot(btn.dataset.zoomId);
+        });
+      });
+
+      // Inline double-click cell editing
+      tbody.querySelectorAll('td[data-editable="true"]').forEach(td => {
+        td.addEventListener('dblclick', () => {
+          if (td.querySelector('input')) return;
+          const tr = td.closest('tr');
+          const plotId = tr.id.replace('row_', '');
+          const colKey = td.dataset.colKey;
+          const plot = state.plots.find(p => p.id === plotId);
+          if (!plot) return;
+
+          const currentVal = String(getCellValue(plot, colKey));
+          const input = document.createElement('input');
+          input.type = 'text';
+          input.value = currentVal;
+          input.className = 'w-full px-1.5 py-0.5 text-xs bg-white border border-emerald-500 rounded focus:outline-none';
+
+          const commitEdit = () => {
+            setCellValue(plot, colKey, input.value.trim());
+            renderAll();
+          };
+
+          input.addEventListener('blur', commitEdit);
+          input.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter') commitEdit();
+            if (ev.key === 'Escape') renderAll();
+          });
+
+          td.innerHTML = '';
+          td.appendChild(input);
+          input.focus();
+          input.select();
+        });
+      });
+    }
+
+    // =========================================================================
+    // LEAFLET MAP INTEGRATION
+    // =========================================================================
+    function initLeafletMap() {
+      map = L.map('leaflet-map', {
+        center: [20.5937, 78.9629],
+        zoom: 5,
+        zoomControl: true
+      });
+
+      const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 20,
+        attribution: '&copy; OpenStreetMap'
+      });
+
+      const esriSatLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 20,
+        attribution: 'Tiles &copy; Esri'
+      });
+
+      const cartoLightLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+        maxZoom: 20,
+        attribution: '&copy; CartoDB'
+      });
+
+      osmLayer.addTo(map);
+      baseLayers = {
+        'Street Map (OSM)': osmLayer,
+        'Satellite Imagery (Esri)': esriSatLayer,
+        'Clean Light Canvas': cartoLightLayer
+      };
+      L.control.layers(baseLayers, null, { position: 'topright' }).addTo(map);
+    }
+
+    function renderMap(filteredPlots = getFilteredAndSortedPlots()) {
+      if (!map) return;
+      if (geoJsonLayer) {
+        map.removeLayer(geoJsonLayer);
+      }
+      plotLayerMap.clear();
+
+      const featureCollection = {
+        type: 'FeatureCollection',
+        features: filteredPlots.map(p => ({
+          type: 'Feature',
+          geometry: p.geometry,
+          properties: {
+            id: p.id,
+            name: p.name,
+            selected: p.selected,
+            areaAcres: p.areaAcres,
+            areaDecimals: p.areaDecimals,
+            areaSqM: p.areaSqM,
+            attributes: p.attributes
+          }
+        }))
+      };
+
+      geoJsonLayer = L.geoJSON(featureCollection, {
+        style: (feature) => {
+          const isSel = feature.properties.selected;
+          return {
+            color: isSel ? '#059669' : '#3b82f6',
+            weight: isSel ? 2.5 : 1.5,
+            opacity: 1,
+            fillColor: isSel ? '#10b981' : '#60a5fa',
+            fillOpacity: isSel ? 0.42 : 0.18
+          };
+        },
+        pointToLayer: (feature, latlng) => {
+          const isSel = feature.properties.selected;
+          return L.circleMarker(latlng, {
+            radius: isSel ? 8 : 6,
+            fillColor: isSel ? '#10b981' : '#3b82f6',
+            color: '#ffffff',
+            weight: 2,
+            fillOpacity: 0.9
+          });
+        },
+        onEachFeature: (feature, layer) => {
+          const props = feature.properties;
+          plotLayerMap.set(props.id, layer);
+
+          if (state.showMapLabels) {
+            layer.bindTooltip(escapeHTML(props.name), {
+              permanent: true,
+              direction: 'center',
+              className: 'plot-map-label'
+            });
+          }
+
+          // Build clean attribute popup
+          const attrRows = Object.entries(props.attributes || {})
+            .slice(0, 8)
+            .map(([k, v]) => `<tr><td class="pr-2 font-semibold text-slate-600">${escapeHTML(k)}:</td><td class="text-slate-900">${escapeHTML(String(v))}</td></tr>`)
+            .join('');
+
+          const popupHTML = `
+            <div class="text-xs min-w-[180px]">
+              <div class="font-bold text-sm text-slate-900 border-b border-slate-200 pb-1 mb-1.5 flex items-center justify-between">
+                <span>${escapeHTML(props.name)}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded ${props.selected ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}">
+                  ${props.selected ? 'Selected' : 'Unselected'}
+                </span>
+              </div>
+              <table class="w-full text-[11px]">
+                <tr><td class="pr-2 font-semibold text-slate-600">Area:</td><td class="font-mono text-slate-900">${props.areaAcres.toFixed(4)} ac (${props.areaDecimals.toFixed(2)} dec)</td></tr>
+                <tr><td class="pr-2 font-semibold text-slate-600">Sq. Meters:</td><td class="font-mono text-slate-900">${Math.round(props.areaSqM).toLocaleString()} m²</td></tr>
+                ${attrRows}
+              </table>
+              <div class="mt-2 pt-1.5 border-t border-slate-100 text-[10px] text-slate-400">
+                Click polygon to toggle selection
+              </div>
+            </div>
+          `;
+          layer.bindPopup(popupHTML);
+
+          // Click polygon on map to toggle selection & highlight row in table
+          layer.on('click', () => {
+            const plot = state.plots.find(p => p.id === props.id);
+            if (plot) {
+              plot.selected = !plot.selected;
+              renderAll();
+              const rowEl = document.getElementById(`row_${plot.id}`);
+              if (rowEl) {
+                rowEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+              }
+            }
+          });
+        }
+      }).addTo(map);
+    }
+
+    function fitMapToPlots(selectedOnly = false) {
+      if (!map || !geoJsonLayer) return;
+      if (selectedOnly) {
+        const selectedLayers = [];
+        state.plots.forEach(p => {
+          if (p.selected && plotLayerMap.has(p.id)) {
+            selectedLayers.push(plotLayerMap.get(p.id));
+          }
+        });
+        if (selectedLayers.length === 0) {
+          showToast('No selected plots visible on map', 'error');
+          return;
+        }
+        const group = L.featureGroup(selectedLayers);
+        map.fitBounds(group.getBounds(), { padding: [30, 30] });
+      } else {
+        const bounds = geoJsonLayer.getBounds();
+        if (bounds.isValid()) {
+          map.fitBounds(bounds, { padding: [30, 30] });
+        }
+      }
+    }
+
+    function zoomToPlot(plotId) {
+      if (state.viewMode === 'table') {
+        setViewMode('split');
+      }
+      setTimeout(() => {
+        const layer = plotLayerMap.get(plotId);
+        if (layer && map) {
+          if (layer.getBounds) {
+            map.fitBounds(layer.getBounds(), { padding: [50, 50], maxZoom: 18 });
+          } else if (layer.getLatLng) {
+            map.setView(layer.getLatLng(), 18);
+          }
+          layer.openPopup();
+        }
+      }, 120);
+    }
+
+    // =========================================================================
+    // BULK SELECTION & COLUMN VISIBILITY MODALS
+    // =========================================================================
+    function applyBulkSelect() {
+      const rawText = document.getElementById('bulk-plot-input').value;
+      const mode = document.querySelector('input[name="bulk-mode"]:checked').value;
+
+      const tokens = rawText
+        .split(/[\n,;]+/)
+        .map(s => s.trim().toLowerCase())
+        .filter(Boolean);
+
+      if (tokens.length === 0) {
+        showToast('Please enter at least one plot number or name', 'error');
+        return;
+      }
+
+      const tokenSet = new Set(tokens);
+      let matchedCount = 0;
+
+      state.plots.forEach(plot => {
+        const pName = plot.name.trim().toLowerCase();
+        // Match exact name or numeric suffix (e.g., "105" matches "105" or "Plot 105")
+        const isMatch = tokenSet.has(pName) || tokens.some(t => pName === `plot ${t}` || pName === `plot_${t}`);
+        if (isMatch) {
+          plot.selected = true;
+          matchedCount++;
+        } else if (mode === 'replace') {
+          plot.selected = false;
+        }
+      });
+
+      closeBulkModal();
+      renderAll();
+      showToast(`Matched and selected ${matchedCount} plot(s)`, matchedCount > 0 ? 'success' : 'error');
+    }
+
+    function renderColumnsChecklist() {
+      const container = document.getElementById('columns-checklist');
+      container.innerHTML = state.columns.map((col, idx) => `
+        <label class="flex items-center justify-between p-2 rounded-lg hover:bg-slate-50 border border-slate-100 cursor-pointer">
+          <div class="flex items-center gap-2">
+            <input type="checkbox" data-col-idx="${idx}" ${col.visible ? 'checked' : ''} class="col-vis-checkbox rounded text-emerald-600 focus:ring-emerald-500" />
+            <span class="font-medium text-slate-800">${escapeHTML(col.label)}</span>
+          </div>
+          <span class="text-[10px] text-slate-400 uppercase">${col.isNumeric ? 'Numeric' : 'Text'}</span>
+        </label>
+      `).join('');
+
+      container.querySelectorAll('.col-vis-checkbox').forEach(cb => {
+        cb.addEventListener('change', (e) => {
+          const idx = parseInt(e.target.dataset.colIdx, 10);
+          state.columns[idx].visible = e.target.checked;
+          renderAll();
+        });
+      });
+    }
+
+    function toggleAllColumns(visible) {
+      state.columns.forEach(c => c.visible = visible);
+      renderColumnsChecklist();
+      renderAll();
+    }
+
+    // =========================================================================
+    // EXPORT FUNCTIONS (KML, GeoJSON, CSV, CLIPBOARD, PRINT REPORT)
+    // =========================================================================
+    function getSelectedPlotsOrWarn() {
+      const selected = state.plots.filter(p => p.selected);
+      if (selected.length === 0) {
+        showToast('Please select at least one plot to export', 'error');
+        return null;
+      }
+      return selected;
+    }
+
+    function exportSelectedKML() {
+      const selected = getSelectedPlotsOrWarn();
+      if (!selected) return;
+
+      const placemarksXML = selected.map(plot => {
+        // Build updated ExtendedData with all attributes + calculated areas + remarks
+        const extItems = [
+          ...Object.entries(plot.attributes),
+          ['Area_Acres', plot.areaAcres.toFixed(4)],
+          ['Area_Decimals', plot.areaDecimals.toFixed(2)],
+          ['Area_SqM', plot.areaSqM.toFixed(2)],
+          ['Perimeter_M', plot.perimeterM.toFixed(2)],
+        ];
+        if (plot.remarks) {
+          extItems.push(['Remarks', plot.remarks]);
+        }
+
+        const extendedDataXML = `
+      <ExtendedData>
+        ${extItems.map(([k, v]) => `<Data name="${escapeXML(k)}"><value>${escapeXML(String(v))}</value></Data>`).join('\n        ')}
+      </ExtendedData>`;
+
+        const geomXML = geojsonToKMLGeometry(plot.geometry);
+
+        return `    <Placemark>
+      <name>${escapeXML(plot.name)}</name>
+      <description>${escapeXML(plot.description || `Area: ${plot.areaAcres.toFixed(4)} Acres (${plot.areaDecimals.toFixed(2)} Decimals)`)}</description>
+      <Style>
+        <LineStyle><color>ff699605</color><width>2.5</width></LineStyle>
+        <PolyStyle><color>6681b910</color></PolyStyle>
+      </Style>${extendedDataXML}
+      ${geomXML}
+    </Placemark>`;
+      }).join('\n');
+
+      const fullKML = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>Selected_Plots_Export (${selected.length} Plots)</name>
+    <description>Exported via KML Plot Studio on ${new Date().toLocaleDateString()}</description>
+${placemarksXML}
+  </Document>
+</kml>`;
+
+      downloadBlob(fullKML, `selected_plots_${selected.length}.kml`, 'application/vnd.google-earth.kml+xml');
+      showToast(`Exported ${selected.length} plot(s) to KML`, 'success');
+    }
+
+    function geojsonToKMLGeometry(geom) {
+      const coordsToStr = (ring) => ring.map(c => c.join(',')).join(' ');
+      if (geom.type === 'Polygon') {
+        const outer = `<outerBoundaryIs><LinearRing><coordinates>${coordsToStr(geom.coordinates[0])}</coordinates></LinearRing></outerBoundaryIs>`;
+        const inners = geom.coordinates.slice(1).map(r => `<innerBoundaryIs><LinearRing><coordinates>${coordsToStr(r)}</coordinates></LinearRing></innerBoundaryIs>`).join('');
+        return `<Polygon><tessellate>1</tessellate>${outer}${inners}</Polygon>`;
+      }
+      if (geom.type === 'MultiPolygon') {
+        const polys = geom.coordinates.map(poly => {
+          const outer = `<outerBoundaryIs><LinearRing><coordinates>${coordsToStr(poly[0])}</coordinates></LinearRing></outerBoundaryIs>`;
+          return `<Polygon><tessellate>1</tessellate>${outer}</Polygon>`;
+        }).join('');
+        return `<MultiGeometry>${polys}</MultiGeometry>`;
+      }
+      if (geom.type === 'LineString') {
+        return `<LineString><tessellate>1</tessellate><coordinates>${coordsToStr(geom.coordinates)}</coordinates></LineString>`;
+      }
+      if (geom.type === 'Point') {
+        return `<Point><coordinates>${geom.coordinates.join(',')}</coordinates></Point>`;
+      }
+      return '';
+    }
+
+    function exportSelectedGeoJSON() {
+      const selected = getSelectedPlotsOrWarn();
+      if (!selected) return;
+
+      const fc = {
+        type: 'FeatureCollection',
+        features: selected.map(p => ({
+          type: 'Feature',
+          geometry: p.geometry,
+          properties: {
+            name: p.name,
+            ...p.attributes,
+            area_acres: Number(p.areaAcres.toFixed(6)),
+            area_decimals: Number(p.areaDecimals.toFixed(4)),
+            area_gunthas: Number(p.areaGunthas.toFixed(4)),
+            area_hectares: Number(p.areaHectares.toFixed(6)),
+            area_sqm: Number(p.areaSqM.toFixed(2)),
+            perimeter_m: Number(p.perimeterM.toFixed(2)),
+            remarks: p.remarks,
+            description: p.description
+          }
+        }))
+      };
+
+      downloadBlob(JSON.stringify(fc, null, 2), `selected_plots_${selected.length}.geojson`, 'application/geo+json');
+      showToast(`Exported ${selected.length} plot(s) to GeoJSON`, 'success');
+    }
+
+    function exportSelectedCSV() {
+      const selected = getSelectedPlotsOrWarn();
+      if (!selected) return;
+
+      const visibleCols = state.columns.filter(c => c.visible);
+      const headers = visibleCols.map(c => `"${c.label.replace(/"/g, '""')}"`).join(',');
+
+      const rows = selected.map(plot => {
+        return visibleCols.map(col => {
+          const val = formatCellDisplay(plot, col);
+          return `"${String(val).replace(/"/g, '""')}"`;
+        }).join(',');
+      });
+
+      const csvContent = '\uFEFF' + [headers, ...rows].join('\n'); // UTF-8 BOM for Excel compatibility
+      downloadBlob(csvContent, `selected_plots_${selected.length}.csv`, 'text/csv;charset=utf-8;');
+      showToast(`Exported ${selected.length} plot(s) to CSV`, 'success');
+    }
+
+    function copyPlotIDs() {
+      const selected = getSelectedPlotsOrWarn();
+      if (!selected) return;
+      const text = selected.map(p => p.name).join(', ');
+      copyTextToClipboard(text, `Copied ${selected.length} plot ID(s) to clipboard`);
+    }
+
+    function copyTableTSV() {
+      const selected = getSelectedPlotsOrWarn();
+      if (!selected) return;
+      const visibleCols = state.columns.filter(c => c.visible);
+      const header = visibleCols.map(c => c.label).join('\t');
+      const rows = selected.map(p => visibleCols.map(c => formatCellDisplay(p, c)).join('\t'));
+      copyTextToClipboard([header, ...rows].join('\n'), `Copied ${selected.length} rows for Excel/Sheets`);
+    }
+
+    function printReport() {
+      const selected = getSelectedPlotsOrWarn();
+      if (!selected) return;
+
+      const visibleCols = state.columns.filter(c => c.visible);
+      const totalAcres = selected.reduce((s, p) => s + p.areaAcres, 0);
+      const totalDecimals = selected.reduce((s, p) => s + p.areaDecimals, 0);
+      const totalSqM = selected.reduce((s, p) => s + p.areaSqM, 0);
+
+      const printArea = document.getElementById('print-area');
+      printArea.innerHTML = `
+        <div style="font-family: Inter, sans-serif; color: #0f172a;">
+          <h1 style="font-size: 20px; font-weight: 700; margin-bottom: 4px;">Selected Land Plots Summary Report</h1>
+          <p style="font-size: 12px; color: #64748b; margin-bottom: 16px;">Generated on ${new Date().toLocaleString()} • Total Selected Plots: ${selected.length}</p>
+          <div style="display: flex; gap: 20px; padding: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 18px; font-size: 13px;">
+            <div><strong>Selected Plots:</strong> ${selected.length}</div>
+            <div><strong>Total Acres:</strong> ${totalAcres.toFixed(4)} ac</div>
+            <div><strong>Total Decimals:</strong> ${totalDecimals.toFixed(2)} dec</div>
+            <div><strong>Total Sq. Meters:</strong> ${Math.round(totalSqM).toLocaleString()} m²</div>
+          </div>
+          <table style="width: 100%; border-collapse: collapse; font-size: 11px;">
+            <thead>
+              <tr style="background: #f1f5f9;">
+                <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: left;">#</th>
+                ${visibleCols.map(c => `<th style="border: 1px solid #cbd5e1; padding: 6px; text-align: ${c.isNumeric ? 'right' : 'left'};">${escapeHTML(c.label)}</th>`).join('')}
+              </tr>
+            </thead>
+            <tbody>
+              ${selected.map((p, i) => `
+                <tr>
+                  <td style="border: 1px solid #cbd5e1; padding: 5px;">${i + 1}</td>
+                  ${visibleCols.map(c => `<td style="border: 1px solid #cbd5e1; padding: 5px; text-align: ${c.isNumeric ? 'right' : 'left'};">${escapeHTML(String(formatCellDisplay(p, c)))}</td>`).join('')}
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+      printArea.classList.remove('hidden');
+      window.print();
+      setTimeout(() => printArea.classList.add('hidden'), 500);
+    }
+
+    // =========================================================================
+    // SAMPLE KML GENERATOR (15 REALISTIC CADASTRAL PLOTS)
+    // =========================================================================
+    function loadSampleKML() {
+      const baseLon = 77.5946;
+      const baseLat = 12.9716;
+      const owners = ['Ramesh Kumar', 'Suresh Patel', 'Anjali Devi', 'State Govt', 'Vikram Singh', 'Meena Kumari', 'Greenfield Infra', 'Mohan Das'];
+      const landTypes = ['Irrigated', 'Residential', 'Commercial', 'Agricultural', 'Orchard'];
+      const plotNumbers = ['101', '102', '103/A', '104', '105', '106', '107', '108', '109', '110', '111', '112', '115', '120', '201'];
+
+      let placemarks = '';
+      plotNumbers.forEach((pNo, i) => {
+        const col = i % 5;
+        const row = Math.floor(i / 5);
+        const w = 0.0008 + (i % 3) * 0.00025;
+        const h = 0.0006 + (i % 2) * 0.0002;
+        const x0 = baseLon + col * 0.0012;
+        const y0 = baseLat + row * 0.0009;
+        const x1 = x0 + w;
+        const y1 = y0 + h;
+
+        const owner = owners[i % owners.length];
+        const lType = landTypes[i % landTypes.length];
+        const khata = 40 + (i % 6);
+
+        placemarks += `
+        <Placemark>
+          <name>Plot ${pNo}</name>
+          <description><![CDATA[<table><tr><td>Plot_No</td><td>${pNo}</td></tr><tr><td>Khata_No</td><td>${khata}</td></tr></table>]]></description>
+          <ExtendedData>
+            <Data name="Plot_No"><value>${pNo}</value></Data>
+            <Data name="Khata_No"><value>${khata}</value></Data>
+            <Data name="Owner_Name"><value>${owner}</value></Data>
+            <Data name="Land_Use"><value>${lType}</value></Data>
+            <Data name="Village"><value>Rampur Sector-${row + 1}</value></Data>
+          </ExtendedData>
+          <Polygon>
+            <outerBoundaryIs>
+              <LinearRing>
+                <coordinates>${x0},${y0},0 ${x1},${y0},0 ${x1},${y1},0 ${x0},${y1},0 ${x0},${y0},0</coordinates>
+              </LinearRing>
+            </outerBoundaryIs>
+          </Polygon>
+        </Placemark>`;
+      });
+
+      const sampleKML = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>Sample_Cadastral_Layout.kml</name>
+    ${placemarks}
+  </Document>
+</kml>`;
+
+      const parsed = parseKMLString(sampleKML, 'Sample_Cadastral_Layout.kml');
+      state.plots = parsed;
+      rebuildColumns();
+      activateWorkspace();
+      renderAll();
+      setTimeout(() => fitMapToPlots(false), 150);
+      showToast('Loaded 15 sample cadastral plots!', 'success');
+    }
+
+    // =========================================================================
+    // UTILITY HELPERS
+    // =========================================================================
+    function downloadBlob(content, filename, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function copyTextToClipboard(text, successMsg) {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast(successMsg, 'success');
+      } catch (err) {
+        showToast('Failed to copy to clipboard', 'error');
+      }
+      document.body.removeChild(textarea);
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        success: 'bg-emerald-900 text-white border-emerald-700',
+        error: 'bg-rose-900 text-white border-rose-700',
+        info: 'bg-slate-900 text-white border-slate-700'
+      };
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl text-xs font-medium shadow-lg border transition-all duration-300 flex items-center gap-2 ${colors[type] || colors.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 3000);
+    }
+
+    function escapeHTML(str) {
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function escapeXML(str) {
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+    }
+  </script>
+</body>
+</html>
